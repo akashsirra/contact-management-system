@@ -1,61 +1,91 @@
+"""A local command-line contact book backed by JSON."""
+
 import json
+import sys
+import tempfile
+from pathlib import Path
 
-contacts = {}
+DATA_FILE = Path("contacts.json")
 
-def save_contacts():
-    file = open("contacts.json", "w")
-    json.dump(contacts, file)
-    file.close()
+
+def save_contacts(contacts):
+    # Write beside the destination so replacement is on the same filesystem.
+    temp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=DATA_FILE.parent,
+            prefix=".contacts-", suffix=".tmp", delete=False
+        ) as file:
+            temp_path = Path(file.name)
+            json.dump(contacts, file, ensure_ascii=False, indent=2)
+            file.write("\n")
+        temp_path.replace(DATA_FILE)
+    finally:
+        if temp_path is not None:
+            temp_path.unlink(missing_ok=True)
+
 
 def load_contacts():
-    global contacts
     try:
-        file = open("contacts.json", "r")
-        contacts = json.load(file)
-        file.close()
-    except:
-        contacts = {}
+        with DATA_FILE.open(encoding="utf-8") as file:
+            contacts = json.load(file)
+    except FileNotFoundError:
+        return {}
 
-load_contacts()
+    if not isinstance(contacts, dict) or any(
+        not isinstance(phone, str) for phone in contacts.values()
+    ):
+        raise ValueError("expected a JSON object mapping names to phone strings")
+    return contacts
 
-def add_contact():
-    name = input("Enter name: ")
-    phone = input("Enter phone number: ")
-    contacts[name] = phone
-    print(name, "added successfully!")
-    save_contacts()
 
-def view_contacts():
-    if len(contacts) == 0:
-        print("No contacts saved yet.")
-    else:
-        for name in contacts:
-            print(name, ":", contacts[name])
+def main():
+    try:
+        contacts = load_contacts()
+    except (OSError, ValueError) as error:
+        print(f"Cannot read {DATA_FILE}: {error}. Existing data was not changed.", file=sys.stderr)
+        return 1
 
-def delete_contact():
-    name = input("Enter name to delete: ")
-    if name in contacts:
-        del contacts[name]
-        print(name, "deleted successfully!")
-        save_contacts()
-    else:
-        print(name, "not found.")
+    try:
+        while True:
+            print("\n1. Add Contact")
+            print("2. View Contacts")
+            print("3. Delete Contact")
+            print("4. Exit")
+            choice = input("Choose an option: ")
 
-while True:
-    print("\n1. Add Contact")
-    print("2. View Contacts")
-    print("3. Delete Contact")
-    print("4. Exit")
-    choice = input("Choose an option: ")
+            if choice == "1":
+                name = input("Enter name: ")
+                phone = input("Enter phone number: ")
+                contacts[name] = phone
+                save_contacts(contacts)
+                print(name, "added successfully!")
+            elif choice == "2":
+                if not contacts:
+                    print("No contacts saved yet.")
+                for name, phone in contacts.items():
+                    print(name, ":", phone)
+            elif choice == "3":
+                name = input("Enter name to delete: ")
+                if name in contacts:
+                    del contacts[name]
+                    save_contacts(contacts)
+                    print(name, "deleted successfully!")
+                else:
+                    print(name, "not found.")
+            elif choice == "4":
+                break
+            else:
+                print("Invalid choice, try again.")
+    except EOFError:
+        pass
+    except OSError as error:
+        print(f"Cannot save {DATA_FILE}: {error}.", file=sys.stderr)
+        return 1
 
-    if choice == "1":
-        add_contact()
-    elif choice == "2":
-        view_contacts()
-    elif choice == "3":
-        delete_contact()
-    elif choice == "4":
-        print("Goodbye!")
-        break
-    else:
-        print("Invalid choice, try again.")
+    print("Goodbye!")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
